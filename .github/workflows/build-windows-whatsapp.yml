@@ -3,26 +3,22 @@ name: Build Dynamic Website App (Windows)
 on:
   workflow_dispatch:
     inputs:
-      project_dir:
-        description: "Project folder path (e.g., Whatsapp or .)"
-        required: true
-        default: "."
       app_name:
-        description: "App & binary name (filename-safe, e.g., pairdrop)"
+        description: "App name (e.g., PairDrop or whatsapp-one)"
         required: true
         default: "pairdrop"
       identifier:
         description: "Unique identifier (e.g., com.xperia.pairdrop)"
         required: true
         default: "com.xperia.pairdrop"
-      window_title:
-        description: "Window title"
-        required: false
-        default: "PairDrop"
       url:
-        description: "Target URL"
-        required: false
+        description: "Target website URL"
+        required: true
         default: "https://pairdrop.net"
+      window_title:
+        description: "Window title (defaults to app_name if left blank)"
+        required: false
+        default: ""
 
 jobs:
   build-windows:
@@ -42,8 +38,6 @@ jobs:
         uses: actions/setup-node@v4
         with:
           node-version: "22"
-          cache: "pnpm"
-          cache-dependency-path: ${{ inputs.project_dir == '.' && 'pnpm-lock.yaml' || format('{0}/pnpm-lock.yaml', inputs.project_dir) }}
 
       - name: Install Rust toolchain
         uses: dtolnay/rust-toolchain@stable
@@ -56,42 +50,43 @@ jobs:
             ~/.cargo/registry/index/
             ~/.cargo/registry/cache/
             ~/.cargo/git/db/
-            ${{ inputs.project_dir }}/src-tauri/target/
-          key: windows-cargo-${{ inputs.project_dir == '.' && hashFiles('src-tauri/Cargo.lock') || hashFiles(format('{0}/src-tauri/Cargo.lock', inputs.project_dir)) }}
+            Whatsapp/src-tauri/target/
+          key: windows-cargo-${{ hashFiles('Whatsapp/src-tauri/Cargo.lock') }}
           restore-keys: |
             windows-cargo-
 
       - name: Configure dynamic app settings
         shell: pwsh
         env:
-          PROJECT_DIR: ${{ inputs.project_dir }}
           APP_NAME: ${{ inputs.app_name }}
           IDENTIFIER: ${{ inputs.identifier }}
           WINDOW_TITLE: ${{ inputs.window_title }}
           TARGET_URL: ${{ inputs.url }}
         run: |
-          $confPath = Join-Path $env:PROJECT_DIR "src-tauri/tauri.conf.json"
+          $confPath = "Whatsapp/src-tauri/tauri.conf.json"
           if (-not (Test-Path $confPath)) {
             throw "Config not found at $confPath"
           }
 
           $conf = Get-Content -Raw -Path $confPath | ConvertFrom-Json
+          $safeBinary = ($env:APP_NAME -replace '[^a-zA-Z0-9_-]', '-').Trim('-')
+          if ([string]::IsNullOrWhiteSpace($safeBinary)) {
+            $safeBinary = "tauri-app"
+          }
+
           $conf.productName = $env:APP_NAME
           $conf.identifier = $env:IDENTIFIER
-          $conf | Add-Member -NotePropertyName mainBinaryName -NotePropertyValue $env:APP_NAME -Force
+          $conf | Add-Member -NotePropertyName mainBinaryName -NotePropertyValue $safeBinary -Force
 
           if ($conf.app -and $conf.app.windows -and $conf.app.windows.Count -gt 0) {
-            if (-not [string]::IsNullOrWhiteSpace($env:WINDOW_TITLE)) {
-              $conf.app.windows[0].title = $env:WINDOW_TITLE
-            }
-            if (-not [string]::IsNullOrWhiteSpace($env:TARGET_URL)) {
-              $conf.app.windows[0].url = $env:TARGET_URL
-            }
+            $title = if ([string]::IsNullOrWhiteSpace($env:WINDOW_TITLE)) { $env:APP_NAME } else { $env:WINDOW_TITLE }
+            $conf.app.windows[0].title = $title
+            $conf.app.windows[0].url = $env:TARGET_URL
           }
 
           $conf | ConvertTo-Json -Depth 10 | Set-Content -Path $confPath -Encoding utf8
 
-          $srcDir = Join-Path $env:PROJECT_DIR "src"
+          $srcDir = "Whatsapp/src"
           $indexPath = Join-Path $srcDir "index.html"
           if (-not (Test-Path $indexPath)) {
             New-Item -ItemType Directory -Force -Path $srcDir | Out-Null
@@ -100,9 +95,13 @@ jobs:
 
       - name: Install dependencies and build Tauri app
         shell: pwsh
-        working-directory: ${{ inputs.project_dir }}
+        working-directory: Whatsapp
         run: |
-          pnpm install --frozen-lockfile
+          if (Test-Path "pnpm-lock.yaml") {
+            pnpm install --frozen-lockfile
+          } else {
+            pnpm install
+          }
           pnpm tauri build
 
       - name: Upload Windows EXE and installers
@@ -110,8 +109,8 @@ jobs:
         with:
           name: ${{ inputs.app_name }}-windows-x64
           path: |
-            ${{ inputs.project_dir }}/src-tauri/target/release/*.exe
-            ${{ inputs.project_dir }}/src-tauri/target/release/bundle/nsis/*.exe
-            ${{ inputs.project_dir }}/src-tauri/target/release/bundle/msi/*.msi
+            Whatsapp/src-tauri/target/release/*.exe
+            Whatsapp/src-tauri/target/release/bundle/nsis/*.exe
+            Whatsapp/src-tauri/target/release/bundle/msi/*.msi
           if-no-files-found: warn
           retention-days: 7
