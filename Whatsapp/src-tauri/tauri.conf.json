@@ -10,11 +10,14 @@
     "withGlobalTauri": false,
     "windows": [
       {
+        "label": "main",
         "title": "pairdrop",
         "url": "https://pairdrop.net",
         "width": 1200,
         "height": 780,
-        "resizable": true
+        "resizable": true,
+        "create": false,
+        "browserAcceleratorKeys": false
       }
     ],
     "security": {
