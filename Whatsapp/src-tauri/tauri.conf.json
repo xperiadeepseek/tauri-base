@@ -1,8 +1,8 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "productName": "whatsapp-one",
+  "productName": "pairdrop",
   "version": "0.1.0",
-  "identifier": "com.papaji.whatsapp.one",
+  "identifier": "com.xperia.pairdrop",
   "build": {
     "frontendDist": "../src"
   },
@@ -10,8 +10,8 @@
     "withGlobalTauri": false,
     "windows": [
       {
-        "title": "WhatsApp One",
-        "url": "https://web.whatsapp.com",
+        "title": "pairdrop",
+        "url": "https://pairdrop.net",
         "width": 1200,
         "height": 780,
         "resizable": true
