@@ -1,4 +1,4 @@
-name: Build Independent WhatsApp (Windows)
+name: Build Dynamic Website App (Windows)
 
 on:
   workflow_dispatch:
@@ -6,23 +6,23 @@ on:
       project_dir:
         description: "Project folder path (e.g., Whatsapp or .)"
         required: true
-        default: "Whatsapp"
+        default: "."
       app_name:
-        description: "App name / productName (e.g., whatsapp-one)"
+        description: "App & binary name (filename-safe, e.g., pairdrop)"
         required: true
-        default: "whatsapp-one"
+        default: "pairdrop"
       identifier:
-        description: "Unique identifier (e.g., com.papaji.whatsapp.one)"
+        description: "Unique identifier (e.g., com.xperia.pairdrop)"
         required: true
-        default: "com.papaji.whatsapp.one"
+        default: "com.xperia.pairdrop"
       window_title:
         description: "Window title"
         required: false
-        default: "WhatsApp One"
+        default: "PairDrop"
       url:
         description: "Target URL"
         required: false
-        default: "https://web.whatsapp.com"
+        default: "https://pairdrop.net"
 
 jobs:
   build-windows:
@@ -43,7 +43,7 @@ jobs:
         with:
           node-version: "22"
           cache: "pnpm"
-          cache-dependency-path: ${{ inputs.project_dir }}/pnpm-lock.yaml
+          cache-dependency-path: ${{ inputs.project_dir == '.' && 'pnpm-lock.yaml' || format('{0}/pnpm-lock.yaml', inputs.project_dir) }}
 
       - name: Install Rust toolchain
         uses: dtolnay/rust-toolchain@stable
@@ -57,28 +57,41 @@ jobs:
             ~/.cargo/registry/cache/
             ~/.cargo/git/db/
             ${{ inputs.project_dir }}/src-tauri/target/
-          key: windows-cargo-${{ inputs.identifier }}-${{ hashFiles(format('{0}/**/Cargo.lock', inputs.project_dir)) }}
+          key: windows-cargo-${{ inputs.project_dir == '.' && hashFiles('src-tauri/Cargo.lock') || hashFiles(format('{0}/src-tauri/Cargo.lock', inputs.project_dir)) }}
+          restore-keys: |
+            windows-cargo-
 
-      - name: Configure unique identifier and app settings
+      - name: Configure dynamic app settings
         shell: pwsh
+        env:
+          PROJECT_DIR: ${{ inputs.project_dir }}
+          APP_NAME: ${{ inputs.app_name }}
+          IDENTIFIER: ${{ inputs.identifier }}
+          WINDOW_TITLE: ${{ inputs.window_title }}
+          TARGET_URL: ${{ inputs.url }}
         run: |
-          $confPath = Join-Path "${{ inputs.project_dir }}" "src-tauri/tauri.conf.json"
+          $confPath = Join-Path $env:PROJECT_DIR "src-tauri/tauri.conf.json"
           if (-not (Test-Path $confPath)) {
             throw "Config not found at $confPath"
           }
 
           $conf = Get-Content -Raw -Path $confPath | ConvertFrom-Json
-          $conf.productName = "${{ inputs.app_name }}"
-          $conf.identifier = "${{ inputs.identifier }}"
+          $conf.productName = $env:APP_NAME
+          $conf.identifier = $env:IDENTIFIER
+          $conf | Add-Member -NotePropertyName mainBinaryName -NotePropertyValue $env:APP_NAME -Force
 
           if ($conf.app -and $conf.app.windows -and $conf.app.windows.Count -gt 0) {
-            $conf.app.windows[0].title = "${{ inputs.window_title }}"
-            $conf.app.windows[0].url = "${{ inputs.url }}"
+            if (-not [string]::IsNullOrWhiteSpace($env:WINDOW_TITLE)) {
+              $conf.app.windows[0].title = $env:WINDOW_TITLE
+            }
+            if (-not [string]::IsNullOrWhiteSpace($env:TARGET_URL)) {
+              $conf.app.windows[0].url = $env:TARGET_URL
+            }
           }
 
           $conf | ConvertTo-Json -Depth 10 | Set-Content -Path $confPath -Encoding utf8
 
-          $srcDir = Join-Path "${{ inputs.project_dir }}" "src"
+          $srcDir = Join-Path $env:PROJECT_DIR "src"
           $indexPath = Join-Path $srcDir "index.html"
           if (-not (Test-Path $indexPath)) {
             New-Item -ItemType Directory -Force -Path $srcDir | Out-Null
